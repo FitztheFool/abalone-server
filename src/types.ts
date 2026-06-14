@@ -23,4 +23,6 @@ export interface Room {
     turnTimer: ReturnType<typeof setTimeout> | null;
     currentGameId?: string;
     disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
+    log: { id: number; tone: string; text: string }[];
+    logSeq: number;
 }

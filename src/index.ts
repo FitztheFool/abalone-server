@@ -19,6 +19,11 @@ const io = new Server(server, { cors: corsConfig, maxHttpBufferSize: 1e5 });
 
 const other = (s: Side): Side => (s === 0 ? 1 : 0);
 
+function pushLog(room: Room, tone: string, text: string): void {
+    room.log.push({ id: ++room.logSeq, tone, text });
+    if (room.log.length > 80) room.log = room.log.slice(-80);
+}
+
 // ─── Vue publique (les coups légaux ne sont envoyés qu'au joueur actif) ─────────
 
 function publicState(room: Room, viewerId: string | null) {
@@ -44,6 +49,7 @@ function publicState(room: Room, viewerId: string | null) {
         turnStartedAt: state.turnStartedAt,
         turnDuration: state.turnDuration,
         legal,
+        log: room.log,
         players: room.players.map(p => ({ userId: p.userId, username: p.username, colorIndex: p.colorIndex })),
     };
 }
@@ -66,6 +72,7 @@ function finishGame(room: Room): void {
     const loser = other(winner);
     const wP = room.players[winner];
     const lP = room.players[loser];
+    pushLog(room, 'coup', `${wP?.username ?? 'J' + (winner + 1)} gagne${room.state.reason === 'surrender' ? ' (abandon)' : room.state.reason === 'afk' ? ' (AFK)' : ''} !`);
     emitState(room);
     io.to(room.lobbyId).emit('abalone:finished', publicState(room, null));
     if (wP && lP) {
@@ -112,6 +119,7 @@ function handleMove(room: Room, side: Side, marbles: string[], dir: number): voi
     if (state.game.currentTurn !== side) return;
 
     clearTurnTimer(room);
+    const ejBefore = state.game.ejected[0] + state.game.ejected[1];
     const res = applyMove(state.game, { marbles, dir });
     if (!res.ok) {
         // coup illégal : on relance simplement le tour du joueur
@@ -119,6 +127,11 @@ function handleMove(room: Room, side: Side, marbles: string[], dir: number): voi
         emitState(room);
         return;
     }
+
+    const mover = room.players[side]?.username ?? `J${side + 1}`;
+    const ejAfter = state.game.ejected[0] + state.game.ejected[1];
+    if (ejAfter > ejBefore) pushLog(room, 'attack', `${mover} éjecte une bille adverse (${state.game.ejected[other(side)]}/6)`);
+    else pushLog(room, 'move', `${mover} déplace ${marbles.length} bille${marbles.length > 1 ? 's' : ''}`);
 
     if (state.game.status === 'finished') {
         state.phase = 'finished';
@@ -145,7 +158,7 @@ lobbySocket.on('abalone:configure', ({ lobbyId, botName, fresh }: { lobbyId: str
         const players: Player[] = botName
             ? [{ userId: `bot-abalone-${randomUUID()}`, username: botName, socketId: null, colorIndex: 0 }]
             : [];
-        rooms.set(lobbyId, { lobbyId, players, state: freshState(), turnTimer: null, disconnectTimers: new Map() });
+        rooms.set(lobbyId, { lobbyId, players, state: freshState(), turnTimer: null, disconnectTimers: new Map(), log: [], logSeq: 0 });
     }
     if (typeof ack === 'function') ack();
 });
@@ -214,6 +227,7 @@ io.on('connection', (socket) => {
         room.state = freshState([s0, s1], first);
         room.state.phase = 'playing';
         room.currentGameId = randomUUID();
+        room.log = []; room.logSeq = 0;
         startTurnTimer(room, onTurnTimeout);
         emitState(room);
         maybeBotMove(room);
