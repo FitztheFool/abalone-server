@@ -150,7 +150,7 @@ setupSocketAuth(io, new TextEncoder().encode((process.env.SOCKET_USER_SECRET ?? 
 
 const lobbySocket = connectToLobby('abalone-server', 'abalone');
 
-lobbySocket.on('abalone:configure', ({ lobbyId, botName, fresh }: { lobbyId: string; botName?: string; fresh?: boolean }, ack?: () => void) => {
+lobbySocket.on('abalone:configure', ({ lobbyId, botName, fresh, turnSeconds }: { lobbyId: string; botName?: string; fresh?: boolean; turnSeconds?: number | null }, ack?: () => void) => {
     if (!lobbyId) return;
     const existing = rooms.get(lobbyId);
     if (!existing || existing.state.phase === 'finished' || fresh) {
@@ -158,7 +158,9 @@ lobbySocket.on('abalone:configure', ({ lobbyId, botName, fresh }: { lobbyId: str
         const players: Player[] = botName
             ? [{ userId: `bot-abalone-${randomUUID()}`, username: botName, socketId: null, colorIndex: 0 }]
             : [];
-        rooms.set(lobbyId, { lobbyId, players, state: freshState(), turnTimer: null, disconnectTimers: new Map(), log: [], logSeq: 0 });
+        const state = freshState();
+        if (turnSeconds != null) state.turnDuration = turnSeconds;
+        rooms.set(lobbyId, { lobbyId, players, state, turnTimer: null, disconnectTimers: new Map(), log: [], logSeq: 0 });
     }
     if (typeof ack === 'function') ack();
 });
