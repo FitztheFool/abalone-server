@@ -218,23 +218,6 @@ io.on('connection', (socket) => {
         handleMove(room, player.colorIndex, marbles, dir);
     });
 
-    socket.on('abalone:rematch', () => {
-        const { lobbyId } = socket.data ?? {};
-        if (!lobbyId) return;
-        const room = rooms.get(lobbyId);
-        if (!room) return;
-        clearTurnTimer(room);
-        const [s0, s1] = room.state.scores;
-        const first: Side = s0 <= s1 ? 0 : 1; // le perdant de la série commence
-        room.state = freshState([s0, s1], first);
-        room.state.phase = 'playing';
-        room.currentGameId = randomUUID();
-        room.log = []; room.logSeq = 0;
-        startTurnTimer(room, onTurnTimeout);
-        emitState(room);
-        maybeBotMove(room);
-    });
-
     socket.on('abalone:surrender', () => {
         const { lobbyId, userId } = socket.data ?? {};
         if (!lobbyId || !userId) return;
