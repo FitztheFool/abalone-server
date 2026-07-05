@@ -1,9 +1,6 @@
 import 'dotenv/config';
 import { randomUUID, randomInt } from 'crypto';
-import express from 'express';
-import http from 'http';
-import { Server } from 'socket.io';
-import { setupSocketAuth, corsConfig, saveAttemptsAndEmit, connectToLobby } from '@kwizar/shared';
+import { createGameServer, saveAttemptsAndEmit } from '@kwizar/shared';
 
 import { Room, Player } from './types';
 import { Player as Side } from './board';
@@ -11,11 +8,8 @@ import { applyMove, legalMoves, AbaloneState } from './game';
 import { pickBotMove } from './bot';
 import { rooms, freshState, roomHasBot, clearTurnTimer, startTurnTimer } from './rooms';
 
-const app = express();
-app.get('/health', (_req, res) => { res.set('Access-Control-Allow-Origin', '*'); res.status(200).send('ok'); });
 
-const server = http.createServer(app);
-const io = new Server(server, { cors: corsConfig, maxHttpBufferSize: 1e5 });
+const { io, lobbySocket, listen } = createGameServer({ serviceName: 'abalone-server', gameType: 'abalone', defaultPort: 10017 });
 
 const other = (s: Side): Side => (s === 0 ? 1 : 0);
 
@@ -146,9 +140,7 @@ function handleMove(room: Room, side: Side, marbles: string[], dir: number): voi
     maybeBotMove(room);
 }
 
-setupSocketAuth(io, new TextEncoder().encode((process.env.SOCKET_USER_SECRET ?? process.env.INTERNAL_API_KEY)!));
 
-const lobbySocket = connectToLobby('abalone-server', 'abalone');
 
 lobbySocket.on('abalone:configure', ({ lobbyId, botName, fresh, turnSeconds }: { lobbyId: string; botName?: string; fresh?: boolean; turnSeconds?: number | null }, ack?: () => void) => {
     if (!lobbyId) return;
@@ -273,12 +265,5 @@ io.on('connection', (socket) => {
     });
 });
 
-const PORT = process.env.PORT ?? 10017;
-server.listen(PORT, () => console.log('[ABALONE] listening on port', PORT));
+listen();
 
-const shutdown = () => {
-    io.close(() => server.close(() => process.exit(0)));
-    setTimeout(() => process.exit(1), 3000).unref();
-};
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
